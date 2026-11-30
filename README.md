@@ -28,7 +28,6 @@ TIM3 硬件触发 ADC，DMA 乒乓缓冲采集，USB CDC 虚拟串口上传；PC
 
 ## 目录结构
 
-```
 Core/           应用代码与外设初始化（daq_app、daq_transport、协议、CRC）
 USB_DEVICE/     USB CDC 类与收发回调
 Middlewares/    FreeRTOS 内核 + ST USB Device Library
@@ -36,7 +35,6 @@ Drivers/        STM32 HAL / CMSIS
 host/           PC 上位机（波形 + FFT + 统计 + CSV）
 docs/           框架说明与排障
 wave_detector.ioc  CubeMX 工程配置
-```
 
 ## 构建与运行
 
