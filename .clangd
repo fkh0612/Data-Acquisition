@@ -1,0 +1,11 @@
+CompileFlags:
+  Add:
+    - -isystem/usr/lib/arm-none-eabi/include/c++/10.3.1
+    - -isystem/usr/lib/arm-none-eabi/include/c++/10.3.1/arm-none-eabi/thumb/v7-m/nofp
+    - -isystem/usr/lib/arm-none-eabi/include/c++/10.3.1/backward
+    - -isystem/usr/lib/gcc/arm-none-eabi/10.3.1/include
+    - -isystem/usr/lib/gcc/arm-none-eabi/10.3.1/include-fixed
+    - -isystem/usr/lib/arm-none-eabi/include
+  Remove: []
+  CompilationDatabase: ./build/Debug
+  Compiler: /usr/bin/arm-none-eabi-gcc
