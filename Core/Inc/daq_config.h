@@ -2,9 +2,10 @@
 #define DAQ_CONFIG_H
 
 /* ============================================================
- * 传输层选择
- *   默认：USART1（PA9=TX, PA10=RX, 921600），需要 USB-TTL
- *   可选：USB CDC 虚拟串口（需先在 CubeMX 里启用 USB_DEVICE -> CDC）
+ * 传输层选择（二选一）
+ *   UART   ：USART1（PA9=TX, PA10=RX, 921600），接 USB-TTL
+ *   USB CDC：板载 USB 虚拟串口（需要 USB_DEVICE -> CDC）
+ * USB CDC 的代码保留在 daq_transport.c 的 #if 分支里，切回只需换宏。
  * ============================================================ */
 /* #define DAQ_TRANSPORT_UART */
 #define DAQ_TRANSPORT_USB_CDC

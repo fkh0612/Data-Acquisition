@@ -66,7 +66,6 @@ void daq_task_usb(void const * argument);
 void daq_task_acq(void const * argument);
 void daq_task_cmd(void const * argument);
 
-extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
 /* GetIdleTaskMemory prototype (linked to static allocation support) */
@@ -159,7 +158,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   DaqStart();              /* 队列/任务已创建，启动采样链路 */
-  MX_USB_DEVICE_Init();    /* 队列已存在，USB 中断可以安全投递命令 */
+  /* USB 初始化由 daq_task_usb 里的 CubeMX 生成代码负责，只初始化一次 */
   /* USER CODE END RTOS_THREADS */
 
 }

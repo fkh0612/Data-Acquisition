@@ -128,6 +128,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._paused_view = False
         self._last_arr = np.empty(0, dtype=np.float32)
         self._peak_hz = 0.0
+        self._span_key = None
 
         self._build_ui()
 
@@ -152,12 +153,17 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cmb_rate.addItem(f"{r/1000:g} kS/s", i)
         self.cmb_rate.setCurrentIndex(3)       # 10 kS/s
         self.btn_apply_rate = QtWidgets.QPushButton("应用采样率")
+        self.cmb_span = QtWidgets.QComboBox()
+        for ms in (5, 10, 20, 50, 100, 200):
+            self.cmb_span.addItem(f"{ms} ms", ms)
+        self.cmb_span.setCurrentIndex(1)       # 默认 10 ms
         self.btn_ping = QtWidgets.QPushButton("PING")
         self.chk_pause = QtWidgets.QCheckBox("暂停显示")
         self.btn_export = QtWidgets.QPushButton("导出 CSV")
 
         for w in (QtWidgets.QLabel("串口:"), self.cmb_port, self.btn_refresh,
                   self.btn_connect, self.cmb_rate, self.btn_apply_rate,
+                  QtWidgets.QLabel("时间窗:"), self.cmb_span,
                   self.btn_ping, self.chk_pause, self.btn_export):
             bar.addWidget(w)
         bar.addStretch(1)
@@ -265,19 +271,25 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         fs = st.get("fs") or 0
-        if fs != self._fs:
-            self._fs = fs
-            if fs > 0:
-                self.t_plot.setXRange(0, self.DISPLAY_POINTS * 1000.0 / fs, padding=0)
-                self.f_plot.setXRange(0, fs / 2.0, padding=0)
+        self._fs = fs
+        span_ms = int(self.cmb_span.currentData())
 
-        disp = arr[-self.DISPLAY_POINTS:]
         if fs > 0:
+            n = max(32, int(fs * span_ms / 1000.0))
+            disp = arr[-n:]
             self.t_curve.setData(np.arange(disp.size) * (1000.0 / fs), disp)
         else:
+            disp = arr[-self.DISPLAY_POINTS:]
             self.t_curve.setData(disp)
 
-        self._update_spectrum(disp, fs)
+        if (fs, span_ms) != self._span_key:
+            self._span_key = (fs, span_ms)
+            if fs > 0:
+                self.t_plot.setXRange(0, span_ms, padding=0)
+                self.f_plot.setXRange(0, fs / 2.0, padding=0)
+
+        # 频谱固定用较长的窗口（2048 点），不随显示时间窗缩短
+        self._update_spectrum(arr, fs)
         self._update_measurements(disp)
 
     def _update_spectrum(self, disp, fs):

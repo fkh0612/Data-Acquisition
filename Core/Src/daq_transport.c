@@ -24,11 +24,8 @@
 #include "usbd_cdc.h"
 #include "usbd_def.h"
 
-/* usb_device.h 在这个模板里没有声明，usbd_cdc_if.c 也是本地 extern 的 */
 extern USBD_HandleTypeDef hUsbDeviceFS;
 
-/* 这版 ST USB 库的 CDC 接口没有 TransmitCplt 回调，而且 CDC_Transmit_FS
- * 不拷贝数据（只保存指针）。所以必须在发送后轮询 TxState，归零才返回。 */
 int DaqTransport_Send(const uint8_t *buf, uint16_t len)
 {
     USBD_CDC_HandleTypeDef *hcdc;
@@ -58,7 +55,7 @@ int DaqTransport_Send(const uint8_t *buf, uint16_t len)
 
     /* 等本帧真正发完，buf 才能被调用者复用 */
     t0 = xTaskGetTickCount();
-    while (hcdc->TxState != 0U)
+    while (hcdc->TxState != 0)
     {
         if ((xTaskGetTickCount() - t0) > pdMS_TO_TICKS(DAQ_TX_TIMEOUT_MS))
         {

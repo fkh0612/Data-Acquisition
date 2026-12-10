@@ -185,7 +185,7 @@ void DaqTaskAcq(void const *argument)
             s_overrun_pending++;
             (void)xQueueSend(s_q_freeHandle, &slot, 0);
         }
-    }
+    }   
 }
 
 void DaqTaskUsb(void const *argument)
