@@ -157,7 +157,7 @@ void MX_FREERTOS_Init(void) {
   cmdHandle = osThreadCreate(osThread(cmd), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  DaqStart();              /* 队列/任务已创建，启动采样链路 */
+  DaqStart();      /* 队列/任务已创建，启动采样链路 */
   /* USB 初始化由 daq_task_usb 里的 CubeMX 生成代码负责，只初始化一次 */
   /* USER CODE END RTOS_THREADS */
 

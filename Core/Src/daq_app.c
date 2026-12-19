@@ -27,6 +27,7 @@
 #include "task.h"
 #include "queue.h"
 
+#include <stdint.h>
 #include <string.h>
 
 extern osMessageQId s_q_blockHandle;
@@ -50,9 +51,13 @@ static uint16_t s_adc_dma[BLOCK_SAMPLES * 2];
 /* 发送槽：每槽 16B 帧头 + 512B 数据 */
 static uint8_t s_tx[TX_SLOTS][HEADER_SIZE + BLOCK_SAMPLES * 2];
 
+/* 每个槽当前帧的实际长度（12-bit: 528, U8: 272），由 build_frame 写入 */
+static uint16_t s_tx_len[TX_SLOTS];
+
 static volatile uint32_t s_overrun_pending;
 static volatile uint8_t  s_paused;
 static volatile uint8_t  s_ack_bit;
+static volatile uint8_t  s_u8_mode;   /* 0=12bit(2B/点), 1=8bit(1B/点) */
 
 static void daq_dwt_init(void)
 {
@@ -89,27 +94,49 @@ static void daq_build_frame(uint8_t slot, const uint16_t *src)
 {
     header_t h;
     uint8_t *dst = s_tx[slot];
-    uint32_t ov  = s_overrun_pending;
+    uint16_t payload_bytes;
+    uint32_t ov = s_overrun_pending;
 
     if (ov != 0)
     {
         s_overrun_pending -= ov;
         g_daq_overrun_total += ov;
     }
+    if(s_u8_mode){
+        const uint16_t *p = src;
+        uint8_t *q = (uint8_t *)(dst + HEADER_SIZE);
+        uint32_t i;
 
-    memcpy(dst + HEADER_SIZE, src, BLOCK_SAMPLES * sizeof(uint16_t));
-
-    h.magic   = FRAME_HEAD;
+        for (i = 0; i < BLOCK_SAMPLES; i++)
+        {
+            q[i] = (uint8_t)(p[i] >> 4);
+        }
+        payload_bytes = BLOCK_SAMPLES;
+    }
+    else{
+        memcpy(dst + HEADER_SIZE, src, BLOCK_SAMPLES * sizeof(uint16_t));
+        payload_bytes = (uint16_t)(BLOCK_SAMPLES * 2U);
+    }
+    s_tx_len[slot] = (uint16_t)(HEADER_SIZE + payload_bytes);
+    h.magic = FRAME_HEAD;
     h.version = FRAME_VERSION;
-    h.flags   = 0;
-    if (ov != 0)  h.flags |= FRAME_FLAG_OVERRUN;
-    if (s_paused)  h.flags |= FRAME_FLAG_PAUSED;
-    if (s_ack_bit) h.flags |= FRAME_FLAG_ACK;
-    h.seq     = g_daq_seq++;
-    h.fs_hz   = g_daq_fs_hz;
-    h.count   = BLOCK_SAMPLES;
-    h.crc16   = crc16_ccitt(dst + HEADER_SIZE, BLOCK_SAMPLES * 2);
-
+    h.flags = 0;
+    if(ov != 0){
+        h.flags |= FRAME_FLAG_OVERRUN;
+    }
+    if(s_paused){
+        h.flags |= FRAME_FLAG_PAUSED;
+    }
+    if(s_ack_bit){
+        h.flags |= FRAME_FLAG_ACK;
+    }
+    if(s_u8_mode){
+        h.flags |= FRAME_FLAG_U8;
+    }
+    h.seq = g_daq_seq++;
+    h.fs_hz = g_daq_fs_hz;
+    h.count = BLOCK_SAMPLES;
+    h.crc16 = crc16_ccitt(dst + HEADER_SIZE, payload_bytes);
     memcpy(dst, &h, HEADER_SIZE);
 }
 
@@ -135,6 +162,9 @@ static void daq_handle_cmd(uint8_t cmd, uint8_t param)
     case CMD_RESET_SEQ:
         g_daq_seq = 0;
         break;
+    case CMD_SET_FORMAT:
+        s_u8_mode = (param != 0U);
+        break;
     default:
         break;
     }
@@ -144,117 +174,108 @@ static void daq_handle_cmd(uint8_t cmd, uint8_t param)
 
 void DaqTaskAcq(void const *argument)
 {
-    uint8_t  half;
-    uint8_t  slot;
-    uint32_t t0, dt;
-    (void)argument;
+   uint8_t half;
+   uint8_t slot;
+   uint32_t t0,dt;
+   (void)argument;
 
-    for (;;)
-    {
-        /* 等 DMA 交来一个半块（0=前半，1=后半） */
-        if (xQueueReceive(s_q_blockHandle, &half, portMAX_DELAY) != pdTRUE)
-        {
-            continue;
-        }
+   for(;;){
+    /*等DMA交来一个填满的半块 half为0则为前半段,half为1则为后半段*/
+    if(xQueueReceive(s_q_blockHandle,&half,portMAX_DELAY)!=pdTRUE){
+        continue;
+    }
+    if(s_paused){
+        /*状态为暂停则放弃这一块*/
+        continue;
+    }
+    /*如果没有空闲的槽来装了就把这半块丢了*/
+    if(xQueueReceive(s_q_freeHandle,&slot,0)!=pdTRUE){
+        s_overrun_pending++;
+        continue;
+    }
 
-        if (s_paused)
-        {
-            continue;   /* 暂停时丢弃，不占发送槽 */
-        }
+    t0 = DWT->CYCCNT;
+    daq_build_frame(slot,&s_adc_dma[half * BLOCK_SAMPLES]);
+    dt = DWT->CYCCNT - t0;
+    g_daq_acq_cycles_last = dt;
+    if(dt > g_daq_acq_cycles_max)
+        g_daq_acq_cycles_max = dt;
 
-        /* 没空闲槽说明下游堵了，这个半块只能丢 */
-        if (xQueueReceive(s_q_freeHandle, &slot, 0) != pdTRUE)
-        {
+        if(xQueueSend(s_q_filledHandle, &slot, 0) != pdTRUE){
+            /*下游堵了也要归还槽，不能影响上游*/
             s_overrun_pending++;
-            continue;
+            xQueueSend(s_q_freeHandle, &slot, 0);
         }
-
-        t0 = DWT->CYCCNT;
-        daq_build_frame(slot, &s_adc_dma[half * BLOCK_SAMPLES]);
-        dt = DWT->CYCCNT - t0;
-
-        g_daq_acq_cycles_last = dt;
-        if (dt > g_daq_acq_cycles_max)
-        {
-            g_daq_acq_cycles_max = dt;
-        }
-
-        /* 填充槽队列满了说明下游堵了，失败也要归还槽 */
-        if (xQueueSend(s_q_filledHandle, &slot, 0) != pdTRUE)
-        {
-            s_overrun_pending++;
-            (void)xQueueSend(s_q_freeHandle, &slot, 0);
-        }
-    }   
+   }
 }
 
 void DaqTaskUsb(void const *argument)
 {
     uint8_t slot;
-    const uint16_t len = (uint16_t)(HEADER_SIZE + BLOCK_SAMPLES * 2);
+    uint16_t len;
     (void)argument;
-
-    for (;;)
-    {
-        if (xQueueReceive(s_q_filledHandle, &slot, portMAX_DELAY) != pdTRUE)
-        {
+    for(;;){
+        if(xQueueReceive(s_q_filledHandle,&slot,portMAX_DELAY) != pdTRUE){
             continue;
         }
-
-        /* 传输层内部会等到缓冲区可复用才返回：
-         *   UART: DMA 传完
-         *   CDC : TxState 归零
-         * 所以拿到 0 之后，槽就可以安全归还。 */
-        if (DaqTransport_Send(s_tx[slot], len) != 0)
-        {
+        /* 用该帧实际长度：12-bit 528B / U8 272B */
+        len = s_tx_len[slot];
+        if(DaqTransport_Send(s_tx[slot],len) != 0){
+            /*没发送成功*/
             s_overrun_pending++;
+            /*让出CPU 5ms让给下游一些缓冲*/
             vTaskDelay(pdMS_TO_TICKS(5));
         }
-
-        (void)xQueueSend(s_q_freeHandle, &slot, 0);
+        xQueueSend(s_q_freeHandle, &slot,0);
     }
 }
 
 void DaqTaskCmd(void const *argument)
 {
-    static uint8_t  rb[64];
-    static uint32_t rn;
-    uint8_t  b;
-    uint32_t i;
+    static uint8_t win[CMD_LEN];   // 6 字节滑动窗口（CMD_LEN=6）
+    static uint8_t n;              // 窗口里当前有几个字节
+    uint8_t b;
     (void)argument;
 
     for (;;)
     {
-        if (xQueueReceive(s_q_cmdHandle, &b, pdMS_TO_TICKS(20)) == pdTRUE)
+        // 阻塞等一个字节；没有命令时任务就睡着，不占 CPU
+        if (xQueueReceive(s_q_cmdHandle, &b, portMAX_DELAY) != pdTRUE)
         {
-            if (rn >= sizeof(rb))
-            {
-                rn = 0;                     /* 异常堆积，丢弃重来 */
-            }
-            rb[rn++] = b;
+            continue;
         }
 
-        i = 0;
-        while ((i + CMD_LEN) <= rn)
+        // 1) 窗口没满：直接追加
+        if (n < CMD_LEN)
         {
-            if ((rb[i] == CMD_HEAD0) && (rb[i + 1] == CMD_HEAD1))
-            {
-                uint16_t crc = (uint16_t)rb[i + 4] |
-                               (uint16_t)((uint16_t)rb[i + 5] << 8);
-                if (crc16_ccitt(&rb[i], 4) == crc)
-                {
-                    daq_handle_cmd(rb[i + 2], rb[i + 3]);
-                    i += CMD_LEN;
-                    continue;
-                }
-            }
-            i++;                            /* 只前移 1 字节，可能是假 head */
+            win[n++] = b;
+        }
+        // 2) 窗口满了：丢掉最旧字节，追加新字节
+        else
+        {
+            memmove(win, win + 1, CMD_LEN - 1);
+            win[CMD_LEN - 1] = b;
         }
 
-        if (i != 0)
+        // 3) 还没凑够 6 字节，继续等
+        if (n < CMD_LEN)
         {
-            memmove(rb, &rb[i], rn - i);
-            rn -= i;
+            continue;
+        }
+
+        // 4) 凑够 6 字节：校验并分发
+        uint16_t crc = (uint16_t)win[4] | ((uint16_t)win[5] << 8);
+
+        if (win[0] == CMD_HEAD0 && win[1] == CMD_HEAD1 &&
+            crc16_ccitt(win, 4) == crc)
+        {
+            daq_handle_cmd(win[2], win[3]);
+            n = 0;                          // 整帧消费，重新开始
+        }
+        else
+        {
+            memmove(win, win + 1, CMD_LEN - 1);
+            n = CMD_LEN - 1;                // 滑 1 字节重新对齐
         }
     }
 }

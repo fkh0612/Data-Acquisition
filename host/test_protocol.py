@@ -41,10 +41,9 @@ def main():
     got = feed_random_chunks(p, stream, rng)
     assert len(got) == 50, f"应解析 50 帧, 实际 {len(got)}"
     for a, c in zip(got, expect):
-        want = (c.astype(np.float32) - 2048.0) * (3300.0 / 4095.0)
-        assert np.allclose(a, want, atol=1e-3), "幅值换算不一致"
+        assert np.allclose(a, c.astype(np.float32)), "原始码值不一致"
     assert p.frames == 50 and p.drops == 0 and p.crc_err == 0
-    print("[ok] 粘包/拆包: 50 帧全部正确, 幅值换算一致")
+    print("[ok] 粘包/拆包: 50 帧全部正确, 原始码值一致")
 
     # --- 2. 丢帧统计 ---
     p = FrameParser()
@@ -72,8 +71,8 @@ def main():
     p = FrameParser()
     out = p.feed(f)
     assert len(out) == 1 and out[0].size == 256
-    assert np.allclose(out[0], (codes.astype(np.float32) - 2048.0) * (3300.0 / 4095.0))
-    print("[ok] 8-bit 压缩: 解码正确")
+    assert np.allclose(out[0], codes.astype(np.float32))
+    print("[ok] 8-bit 压缩: 解码正确（原始码值）")
 
     # --- 5. overrun 标志 ---
     p = FrameParser()

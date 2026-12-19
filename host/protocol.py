@@ -30,6 +30,7 @@ CMD_SET_RATE = 0x02
 CMD_PAUSE = 0x03
 CMD_RESUME = 0x04
 CMD_RESET_SEQ = 0x05
+CMD_SET_FORMAT = 0x06   # param: 0=12bit(2B/点), 1=8bit(1B/点)
 
 RATES = [1000, 2000, 5000, 10000, 20000, 50000, 100000]
 
@@ -69,11 +70,8 @@ class FrameParser:
         self.fs = 0
         self.samples = 0
 
-    def _mv(self, codes):
-        return (codes.astype(np.float32) - ADC_MID) * (VREF_MV / ADC_MAX)
-
     def feed(self, data: bytes):
-        """喂入任意长度字节流，返回本次解析出的 float32 幅值数组列表(mV)。"""
+        """喂入任意长度字节流，返回本次解析出的原始码值数组列表(float32)。"""
         out = []
         buf = self.buf
         buf.extend(data)
@@ -115,7 +113,7 @@ class FrameParser:
             else:
                 codes = np.frombuffer(payload, dtype=np.uint8).astype(np.float32) * 16.0
 
-            out.append(self._mv(codes))
+            out.append(codes)
 
             self.frames += 1
             self.nbytes += total

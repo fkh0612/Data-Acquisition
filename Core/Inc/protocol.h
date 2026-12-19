@@ -15,7 +15,7 @@
 /* flags 位定义 */
 #define FRAME_FLAG_OVERRUN       0x01
 #define FRAME_FLAG_PAUSED        0x02
-#define FRAME_FLAG_U8            0x04     /* 保留：8-bit 压缩 */
+#define FRAME_FLAG_U8            0x04     /* 8-bit 压缩：payload 每字节 = 12bit 码值 >> 4 */
 #define FRAME_FLAG_ACK           0x08     /* PING 回显 */
 
 #if defined(__CC_ARM)
@@ -46,11 +46,12 @@ typedef char header_size_check[(sizeof(header_t) == HEADER_SIZE) ? 1 : -1];
 
 enum
 {
-    CMD_PING      = 0x01,
-    CMD_SET_RATE  = 0x02,     
-    CMD_PAUSE     = 0x03,
-    CMD_RESUME    = 0x04,
-    CMD_RESET_SEQ = 0x05
+    CMD_PING       = 0x01,
+    CMD_SET_RATE   = 0x02,
+    CMD_PAUSE      = 0x03,
+    CMD_RESUME     = 0x04,
+    CMD_RESET_SEQ  = 0x05,
+    CMD_SET_FORMAT = 0x06    /* param: 0=12bit(2B/点), 1=8bit(1B/点) */
 };
 
 #define FRAME_RATE_COUNT   7
