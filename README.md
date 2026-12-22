@@ -30,6 +30,22 @@ TIM3 硬件触发 ADC，DMA 乒乓缓冲采集，USB CDC 虚拟串口上传；PC
 | 两点校准 | 1.081/1.615 V 校准点误差 <0.03%；2.16 V 验证点 -0.55%（万用表 20 V 档限制） |
 | 资源占用 | Flash 44.6%，RAM 81.3% |
 
+## 实测截图
+
+**12-bit @ 100 kS/s**
+
+![12-bit 100 kS/s](docs/images/host-12bit-100k.png)
+
+**U8 @ 100 kS/s**
+
+![U8 100 kS/s](docs/images/host-u8-100k.png)
+
+**12-bit @ 50 kS/s（对照组）**
+
+![12-bit 50 kS/s](docs/images/host-12bit-50k.png)
+
+> 截图为两点校准前的状态，用于展示性能指标。状态栏依次为 fs、帧率、有效采样、丢帧、CRC 错、overrun；U8 的频谱噪底比 12-bit 高，是 8-bit 量化的正常现象。
+
 ## 硬件
 
 | 信号 | 引脚 | 说明 |
